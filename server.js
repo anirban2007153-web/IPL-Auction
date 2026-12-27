@@ -51,6 +51,20 @@ async function loadPlayerPool() {
     ]);
     if (!peopleRes.ok || !seasonsRes.ok) throw new Error("Player data source returned " + peopleRes.status + "/" + seasonsRes.status);
     const [peopleText, seasonsText] = await Promise.all([peopleRes.text(), seasonsRes.text()]);
+    const optional = await Promise.allSettled([
+      fetch("https://iplt20players.com/players"),
+      fetch("https://cricsheet.org/register/people.csv")
+    ]);
+    const directoryHtml = optional[0].status === "fulfilled" && optional[0].value.ok ? await optional[0].value.text() : "";
+    const registerText = optional[1].status === "fulfilled" && optional[1].value.ok ? await optional[1].value.text() : "";
+    const register = parseCSV(registerText);
+    const norm = value => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const registerByName = new Map();
+    for (const person of register) {
+      for (const key of [person.name, person.unique_name]) {
+        if (key && !registerByName.has(norm(key))) registerByName.set(norm(key), person);
+      }
+    }
     const seasonsById = new Map();
     for (const s of parseCSV(seasonsText)) {
       const id = String(s.player_id);
@@ -79,7 +93,28 @@ async function loadPlayerPool() {
       seasons: (seasonsById.get(String(p.player_id)) || []).sort((a,b) => a.season-b.season),
       baseCr: DEFAULTS.baseCr
     }));
-    poolStatus = { ready: true, count: playerPool.length, source: "iplt20players.com IPL auction dataset (CC BY 4.0)", error: null };
+    const knownSlugs = new Set(playerPool.map(p => (p.profileUrl || "").split("/").pop()).filter(Boolean));
+    const anchorPattern = /<a\\b[^>]*href=["']\\/players\\/([^"'?#]+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+    let match;
+    while ((match = anchorPattern.exec(directoryHtml)) !== null) {
+      const slug = match[1].replace(/\\/$/, "");
+      if (!slug || knownSlugs.has(slug) || ["compare"].includes(slug)) continue;
+      let label = match[2].replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/\\s+/g, " ").trim();
+      label = label.replace(/(Batter|Bowler|Wicketkeeper|All-rounder|Allrounder|overseas|has not played).*$/i, "").trim();
+      if (label.length < 2 || label.length > 64) continue;
+      const registered = registerByName.get(norm(label));
+      playerPool.push({
+        id: registered?.identifier ? "cricsheet-" + registered.identifier : "slug-" + slug,
+        name: label, fullName: label, country: "Unknown", role: "Unknown",
+        born: null, battingHand: null, bowlingStyle: null, bowlingKind: null,
+        cricsheetId: registered?.identifier || null,
+        espnId: registered?.key_cricinfo || null, wikidataId: null,
+        profileUrl: "https://iplt20players.com/players/" + slug,
+        seasons: [], baseCr: DEFAULTS.baseCr
+      });
+      knownSlugs.add(slug);
+    }
+    poolStatus = { ready: true, count: playerPool.length, detailedCount: parseCSV(peopleText).length, source: "iplt20players.com IPL player directory + auction dataset (CC BY 4.0)", error: null };
     console.log("Loaded " + playerPool.length + " real IPL player profiles");
   } catch (error) {
     poolStatus = { ready: false, count: 0, source: "iplt20players.com dataset", error: error.message };
