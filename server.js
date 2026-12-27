@@ -94,6 +94,7 @@ async function loadPlayerPool() {
       baseCr: DEFAULTS.baseCr
     }));
     const knownSlugs = new Set(playerPool.map(p => (p.profileUrl || "").split("/").pop()).filter(Boolean));
+    const knownNames = new Set(playerPool.map(p => norm(p.name)));
     const anchorPattern = /<a\b[^>]*href=["']\/players\/([^"'?#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
     let match;
     while ((match = anchorPattern.exec(directoryHtml)) !== null) {
@@ -101,7 +102,7 @@ async function loadPlayerPool() {
       if (!slug || knownSlugs.has(slug) || ["compare"].includes(slug)) continue;
       let label = match[2].replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
       label = label.replace(/(Batter|Bowler|Wicketkeeper|All-rounder|Allrounder|overseas|has not played).*$/i, "").trim();
-      if (label.length < 2 || label.length > 64) continue;
+      if (label.length < 2 || label.length > 64 || knownNames.has(norm(label))) continue;
       const registered = registerByName.get(norm(label));
       playerPool.push({
         id: registered?.identifier ? "cricsheet-" + registered.identifier : "slug-" + slug,
@@ -113,6 +114,7 @@ async function loadPlayerPool() {
         seasons: [], baseCr: DEFAULTS.baseCr
       });
       knownSlugs.add(slug);
+      knownNames.add(norm(label));
     }
     poolStatus = { ready: true, count: playerPool.length, detailedCount: parseCSV(peopleText).length, source: "iplt20players.com IPL player directory + auction dataset (CC BY 4.0)", error: null };
     console.log("Loaded " + playerPool.length + " real IPL player profiles");
