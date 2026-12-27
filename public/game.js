@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const mount = $("#scene");
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x07101b);
-scene.fog = new THREE.Fog(0x07101b, 28, 68);
+scene.fog = new THREE.FogExp2(0x07101b, mobile ? 0.012 : 0.018);
 const camera = new THREE.PerspectiveCamera(66, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 2.25, 12);
 camera.rotation.order = "YXZ";
@@ -12,7 +12,8 @@ const mobile = matchMedia("(max-width: 700px)").matches;
 const renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: "high-performance", alpha: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 0.78 : 1.1));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = false;
+renderer.shadowMap.enabled = !mobile;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
@@ -21,23 +22,45 @@ mount.appendChild(renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xa9cfff, 0x1b1420, 1.7));
 const keyLight = new THREE.DirectionalLight(0xffdca7, 2.2);
 keyLight.position.set(-7, 12, 9);
+keyLight.castShadow = !mobile;
+keyLight.shadow.mapSize.set(512,512);
+keyLight.shadow.camera.left=-24; keyLight.shadow.camera.right=24;
+keyLight.shadow.camera.top=20; keyLight.shadow.camera.bottom=-20;
 scene.add(keyLight);
 const stageLight = new THREE.DirectionalLight(0x6caeff, 1.1);
 stageLight.position.set(7, 8, -10);
 scene.add(stageLight);
 
-const material = (color, metalness=0.05, roughness=0.6) => new THREE.MeshStandardMaterial({ color, metalness, roughness });
+// Subtle procedural surface detail: noise-based roughness, normal and AO maps.
+function makeNoiseMap(size, mode="roughness") {
+ const data=new Uint8Array(size*size*4);
+ for(let i=0;i<size*size;i++){
+  const n=(Math.random()*255)|0, j=i*4;
+  data[j]=mode==="normal"?128:n; data[j+1]=mode==="normal"?128:n;
+  data[j+2]=mode==="normal"?255:n; data[j+3]=255;
+ }
+ const tex=new THREE.DataTexture(data,size,size,THREE.RGBAFormat);
+ tex.wrapS=tex.wrapT=THREE.RepeatWrapping; tex.repeat.set(3,3); tex.needsUpdate=true;
+ return tex;
+}
+const roughnessNoise=makeNoiseMap(128), normalNoise=makeNoiseMap(128,"normal"), aoNoise=makeNoiseMap(64);
+const material = (color, metalness=0.05, roughness=0.6) => new THREE.MeshStandardMaterial({
+ color, metalness, roughness, roughnessMap:roughnessNoise, normalMap:normalNoise,
+ aoMap:aoNoise, aoMapIntensity:.18, envMapIntensity:.6
+});
 const mat = {
   floor: material(0x111d2b, .18, .72), carpet: material(0x182b40, .08, .8),
   gold: material(0xd9a84c, .65, .3), dark: material(0x0b1420, .25, .48),
   wood: material(0x29384a, .28, .4), screen: new THREE.MeshBasicMaterial({ color:0x10273c })
 };
 function addBox(w,h,d,m,x,y,z,parent=scene) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+  const geo=new THREE.BoxGeometry(w,h,d); geo.setAttribute("uv2",geo.attributes.uv);
+  const mesh = new THREE.Mesh(geo,m); mesh.castShadow=!mobile; mesh.receiveShadow=!mobile;
   mesh.position.set(x,y,z); parent.add(mesh); return mesh;
 }
 function addCylinder(rt,rb,h,m,x,y,z,parent=scene,segments=10) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,segments),m);
+  const geo=new THREE.CylinderGeometry(rt,rb,h,segments); geo.setAttribute("uv2",geo.attributes.uv);
+  const mesh = new THREE.Mesh(geo,m); mesh.castShadow=!mobile; mesh.receiveShadow=!mobile;
   mesh.position.set(x,y,z); parent.add(mesh); return mesh;
 }
 function makeTextTexture(lines, accent="#e9bd61") {
@@ -142,7 +165,7 @@ for(let i=0;i<10;i++){
 }
 // Human presence: franchise delegates at tables and a seated audience around the auction floor.
 const personMaterials=[material(0x253e59),material(0x7c3d35),material(0x315c4c),material(0x5a4a75),material(0x9b7445),material(0x365b7c)];
-const skinMaterials=[material(0xb87955),material(0x8f5b43),material(0xd19a70),material(0x70452f)];
+const skinMaterials=[0xb87955,0x8f5b43,0xd19a70,0x70452f].map(color=>new THREE.MeshPhysicalMaterial({color,roughness:.72,sheen:.22,sheenRoughness:.85})); // lightweight skin-like subsurface approximation
 const headGeo=new THREE.SphereGeometry(.17,8,7), torsoGeo=new THREE.CapsuleGeometry(.22,.48,3,6);
 function makePerson(x,y,z,rotation=0,variant=0,seated=true){
  const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rotation;
@@ -234,6 +257,8 @@ let room=null,isHost=false;
 function status(text){$("#roomStatus").textContent=text;}
 function refreshCountdown(){
  const box=$("#countdownBox"),label=$("#countdown");
+ if(room?.paused){label.textContent=String(Math.ceil((room.remainingMs||0)/1000)).padStart(2,"0");box.classList.add("paused");box.classList.remove("urgent");return;}
+ box.classList.remove("paused");
  if(!room?.started||!room.current||!room.endsAt){label.textContent="--";box.classList.remove("urgent");return;}
  const left=Math.max(0,Math.ceil((room.endsAt-Date.now())/1000));
  label.textContent=String(left).padStart(2,"0");
@@ -278,8 +303,11 @@ function showRoom(data){
   $("#teamRows").innerHTML=(data.teamData||[]).map(t=>{const slots=[["BATTERS",p=>p.role==="Batter"],["BOWLERS",p=>p.role==="Bowler"],["ALL-ROUNDERS",p=>/all.?rounder/i.test(p.role||"")],["WICKETKEEPERS",p=>/wicket.?keeper/i.test(p.role||"")]];const grouped=slots.map(([label,test])=>{const names=(t.squad||[]).filter(test).map(p=>p.name);return '<div class="slot-title">'+label+' · '+names.length+'</div><div class="slot-list">'+(names.length?names.join(", "):"Empty")+"</div>";}).join("");return '<div class="teamrow"><b>'+t.code+'</b><span>'+t.count+' players</span><em>'+Number(t.purse).toFixed(1)+'</em><div class="teamplayers">'+grouped+'</div></div>';}).join("");
   $("#roster").innerHTML="<b>MANAGERS / FRANCHISES</b>"+data.players.map(p=>"<div><b>"+p.team+"</b> — "+p.name+(p.id===socket.id?" (YOU)":"")+"</div>").join("");
   $("#startBtn").classList.toggle("hide",!isHost||data.started);
-  $("#skipBtn").disabled=!isHost||!data.started;
-  $("#bidBtn").disabled=!data.started||!data.current;
+  $("#skipBtn").disabled=!isHost||!data.started||data.paused;
+  $("#pauseBtn").classList.toggle("hide",!isHost||!data.started);
+  $("#pauseBtn").disabled=!data.current;
+  $("#pauseBtn").textContent=data.paused?"▶ RESUME AUCTION":"⏸ PAUSE AUCTION";
+  $("#bidBtn").disabled=!data.started||!data.current||data.paused;
   $("#playerName").textContent=data.current?data.current.name:"Auction lobby";
   const photo=$("#playerPhoto");
   if(data.current?.espnId){photo.src="https://a.espncdn.com/i/headshots/cricket/players/full/"+encodeURIComponent(data.current.espnId)+".png";photo.classList.remove("hide");photo.onerror=()=>{photo.onerror=null;photo.src="https://ui-avatars.com/api/?name="+encodeURIComponent(data.current.name)+"&background=14283d&color=ffffff&size=256";};}else{photo.removeAttribute("src");photo.classList.add("hide");}
@@ -290,7 +318,7 @@ function showRoom(data){
   $("#bidPrice").textContent="₹"+Number(data.bid||0).toFixed(2)+" Cr";
   $("#bidTeam").textContent=data.bidder?"Leading bid: "+data.bidder:"Base price • No bids yet";
   $("#progress").textContent=(data.auction||0)+" / "+data.poolCount+" players • "+data.soldCount+" SOLD • "+data.unsoldCount+" UNSOLD";
-  if(data.current)$("#bidBtn").disabled=false;
+  if(data.current)$("#bidBtn").disabled=!!data.paused;
   updateTableScreens(data);
 }
 socket.on("connect",()=>status("CONNECTED • LOADING PLAYER DATABASE"));
@@ -325,5 +353,6 @@ $("#refreshBtn").onclick=()=>socket.emit("rooms:list",list=>{
 $("#startBtn").onclick=()=>socket.emit("auction:start");
 $("#muteBtn").onclick=()=>{speechMuted=!speechMuted;if(speechMuted&&"speechSynthesis" in window)window.speechSynthesis.cancel();$("#muteBtn").textContent=speechMuted?"🔇 UNMUTE":"🔊 MUTE";};
 $("#skipBtn").onclick=()=>socket.emit("auction:skip");
+$("#pauseBtn").onclick=()=>socket.emit(room?.paused?"auction:resume":"auction:pause");
 $("#bidBtn").onclick=()=>socket.emit("auction:bid");
 $("#lookBtn").onclick=()=>announce(mobile?"Drag the screen to look around.":"Drag to look around. Use W A S D or arrow keys to move.", "info",false);
