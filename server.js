@@ -155,7 +155,7 @@ function normaliseConfig(input = {}) {
   return c;
 }
 function publicRoom(r) {
-  return { code:r.code, name:r.name, players:r.players.length, maxPlayers:10, started:r.started, host:r.host, poolCount:r.pool.length };
+  return { code:r.code, name:r.name, players:r.players.length, maxPlayers:10, started:r.started, paused:!!r.paused, host:r.host, poolCount:r.pool.length };
 }
 function teamSnapshot(r) {
   return TEAM_CODES.map(code => ({
@@ -170,7 +170,7 @@ function snapshot(r) {
     players: r.players.map(p => ({ id:p.id, name:p.name, team:p.team })),
     auction: r.auctionIndex, poolCount: r.pool.length, soldCount:r.history.filter(x=>x.status==="SOLD").length,
     unsoldCount:r.history.filter(x=>x.status==="UNSOLD").length,
-    config:r.config, current:r.current, bid:r.bid, bidder:r.bidder, endsAt:r.endsAt,
+    config:r.config, current:r.current, bid:r.bid, bidder:r.bidder, endsAt:r.endsAt, paused:!!r.paused, remainingMs:r.paused?r.remainingMs:null,
     purse:r.purse, squads:r.squads, history:r.history.slice(0, 30), auctioneer:r.auctioneerLine
   };
 }
@@ -182,12 +182,14 @@ function emitAnnouncement(r, line, kind = "info") {
 function stopTimer(r) { if (r.timer) clearTimeout(r.timer); r.timer = null; }
 function nextLot(r) {
   stopTimer(r);
+  r.paused = false; r.remainingMs = null;
   if (r.auctionIndex >= r.pool.length) {
     r.current = null; r.started = false; r.endsAt = null;
     emitAnnouncement(r, "That concludes the auction. Congratulations, franchises!", "complete");
     emitRoom(r); return;
   }
   r.current = r.pool[r.auctionIndex];
+  r.paused = false; r.remainingMs = null;
   r.bid = Number(r.current.baseCr || r.config.baseCr);
   r.bidder = null;
   r.endsAt = Date.now() + r.config.lotSeconds * 1000;
@@ -196,7 +198,7 @@ function nextLot(r) {
   r.timer = setTimeout(() => sellLot(r), r.config.lotSeconds * 1000);
 }
 function sellLot(r) {
-  if (!r.current) return;
+  if (!r.current || r.paused) return;
   stopTimer(r);
   const player = r.current;
   if (r.bidder) {
@@ -259,7 +261,7 @@ io.on("connection", socket => {
     pool = pool.map(p => ({ ...p, baseCr: playerBasePrice(p, settings) }));
     const code = roomCode();
     const r = {
-      code, name:cleanText(name,"Auction Room"), host:socket.id, players:[], started:false,
+      code, name:cleanText(name,"Auction Room"), host:socket.id, players:[], started:false, paused:false, remainingMs:null,
       pool, auctionIndex:0, current:null, bid:0, bidder:null, endsAt:null, timer:null,
       config:settings, purse:Object.fromEntries(TEAM_CODES.map(t=>[t,settings.purseCr])),
       squads:Object.fromEntries(TEAM_CODES.map(t=>[t,[]])), history:[],
@@ -284,9 +286,22 @@ io.on("connection", socket => {
     emitAnnouncement(r, "Ladies and gentlemen, welcome to the IPL Auction Arena!", "welcome");
     nextLot(r);
   });
+  socket.on("auction:pause", () => {
+    const r = roomFor(socket);
+    if (!r || r.host !== socket.id || !r.started || r.paused || !r.current) return;
+    r.remainingMs = Math.max(0, r.endsAt - Date.now()); r.paused = true; r.endsAt = null;
+    stopTimer(r); emitAnnouncement(r, "Auction paused by the host.", "info"); emitRoom(r);
+  });
+  socket.on("auction:resume", () => {
+    const r = roomFor(socket);
+    if (!r || r.host !== socket.id || !r.started || !r.paused || !r.current) return;
+    const resumeMs = Math.max(0, r.remainingMs || 0); r.remainingMs = null; r.paused = false;
+    r.endsAt = Date.now() + resumeMs; stopTimer(r); r.timer = setTimeout(() => sellLot(r), resumeMs);
+    emitAnnouncement(r, "The auction has resumed. Bidding is live!", "welcome"); emitRoom(r);
+  });
   socket.on("auction:bid", () => {
     const r = roomFor(socket);
-    if (!r || !r.started || !r.current) return;
+    if (!r || !r.started || r.paused || !r.current) return;
     const manager = r.players.find(p => p.id === socket.id);
     if (!manager || !manager.team) return;
     const team = manager.team;
@@ -304,7 +319,7 @@ io.on("connection", socket => {
   });
   socket.on("auction:skip", () => {
     const r = roomFor(socket);
-    if (!r || r.host !== socket.id || !r.started || !r.current) return;
+    if (!r || r.host !== socket.id || !r.started || r.paused || !r.current) return;
     emitAnnouncement(r, "The lot is passed by the auctioneer.", "skip");
     sellLot(r);
   });
