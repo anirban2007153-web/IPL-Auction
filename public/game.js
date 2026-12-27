@@ -59,10 +59,39 @@ for(let i=0;i<9;i++) addBox(.025,.012,28,material(0x30445a),-5.5+i*1.4,-.045,-1)
 addBox(17,.55,5.5,material(0x26374a,.35,.42),0,.18,-13);
 addBox(16,.18,.35,mat.gold,0,.55,-10.2);
 addBox(14,5,.35,mat.dark,0,3.2,-15.5);
+// Layered stage architecture, illuminated fascia, and side information towers.
+addBox(18,.22,.42,mat.gold,0,.72,-12.2);
+addBox(18,.12,.3,material(0x102c48,.25,.35),0,.88,-12.2);
+for(const x of [-8.2,8.2]){
+ addBox(.28,5.6,.55,mat.gold,x,3.25,-15.1);
+ addBox(1.55,3.5,.12,mat.dark,x,3.45,-14.92);
+ const sideTex=makeTextTexture([x<0?"PLAYER":"BID ROOM",x<0?"PROFILE":"LIVE STATUS","IPL AUCTION"]);
+ const side=new THREE.Mesh(new THREE.PlaneGeometry(1.35,2.8),new THREE.MeshBasicMaterial({map:sideTex}));
+ side.position.set(x,3.45,-14.83);scene.add(side);
+}
+for(let i=0;i<24;i++){const led=addBox(.34,.07,.16,material(i%2?0x4c9bff:0xe2b65b,.2,.3),-8.4+i*.73,.68,-12.1);}
 addBox(13.2,4.2,.06,material(0x102a42,.3,.3),0,3.35,-15.28);
 const mainTexture=makeTextTexture(["IPL AUCTION ARENA","BID • BUILD • BECOME CHAMPIONS","LIVE FRANCHISE AUCTION"]);
 const mainScreen=new THREE.Mesh(new THREE.PlaneGeometry(12.8,3.6),new THREE.MeshBasicMaterial({map:mainTexture}));
 mainScreen.position.set(0,3.45,-15.22); scene.add(mainScreen);
+// High-resolution live auction display, updated whenever the lot changes.
+function makeHeroTexture(player=null,bid="—",leader="OPEN BIDDING"){
+ const c=document.createElement("canvas");c.width=1024;c.height=512;const g=c.getContext("2d");
+ const grad=g.createLinearGradient(0,0,1024,512);grad.addColorStop(0,"#071526");grad.addColorStop(.55,"#163653");grad.addColorStop(1,"#080f1b");g.fillStyle=grad;g.fillRect(0,0,1024,512);
+ g.strokeStyle="#d9a84c";g.lineWidth=10;g.strokeRect(14,14,996,484);
+ g.fillStyle="#d9a84c";g.font="bold 28px Arial";g.fillText("IPL AUCTION ARENA  /  LIVE LOT",48,62);
+ g.fillStyle="#f7f4eb";g.font="900 62px Arial";g.fillText((player?.name||"WELCOME TO THE AUCTION").toUpperCase().slice(0,24),48,165);
+ g.fillStyle="#b9ccdf";g.font="bold 30px Arial";
+ const details=player?[player.role||"PLAYER",player.country||"COUNTRY UNKNOWN",player.battingHand||"BATTING INFO PENDING",player.bowlingStyle||"BOWLING INFO PENDING"].join("  •  "):"THE NEXT GENERATION OF FRANCHISE CHAMPIONS";
+ g.fillText(details.slice(0,58),48,225);
+ g.fillStyle="#d9a84c";g.font="bold 32px Arial";g.fillText("CURRENT BID  ₹"+bid+" CR",48,330);
+ g.fillStyle="#f7f4eb";g.font="bold 26px Arial";g.fillText(leader.toUpperCase().slice(0,45),48,390);
+ g.fillStyle="#8da9c1";g.font="20px Arial";g.fillText(player?.espnId?"ESPNcricinfo ID  "+player.espnId:"BUILD YOUR DREAM SQUAD",48,455);
+ const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;return tex;
+}
+const heroScreen=new THREE.Mesh(new THREE.PlaneGeometry(11.6,2.8),new THREE.MeshBasicMaterial({map:makeHeroTexture()}));
+heroScreen.position.set(0,3.35,-15.12);scene.add(heroScreen);
+
 
 // Auctioneer: low-poly 3D character on the stage, with a raised auction paddle.
 const auctioneer=new THREE.Group(); auctioneer.position.set(0,.65,-11.4); scene.add(auctioneer);
@@ -125,9 +154,29 @@ function makePerson(x,y,z,rotation=0,variant=0,seated=true){
  scene.add(g);return g;
 }
 const crowdPeople=[];
+const audienceSeats=material(0x17283b,.18,.52), seatGold=material(0x9b743d,.25,.48);
+function addAudienceSeat(x,z,rot=0){
+ const seat=new THREE.Group();seat.position.set(x,0,z);seat.rotation.y=rot;scene.add(seat);
+ addBox(.78,.12,.72,audienceSeats,0,.52,0,seat);
+ addBox(.78,.72,.12,audienceSeats,0,.91,-.29,seat);
+ for(const dx of [-.3,.3])addBox(.07,.5,.07,seatGold,dx,.25,.22,seat);
+}
+
 for(let i=0;i<10;i++){const a=(i/10)*Math.PI*2,x=Math.sin(a)*10.4,z=Math.cos(a)*8.4-1;const rot=-a;crowdPeople.push(makePerson(x-0.65,.95,z+0.35,rot,i,true),makePerson(x+0.65,.95,z+0.35,rot,i+2,true));}
-for(let row=0;row<2;row++){for(let i=0;i<14;i++){const x=(i-6.5)*2.2;const z=row===0?-21:19;crowdPeople.push(makePerson(x,.35,z,0,i+row*3,true));}}
+for(let row=0;row<3;row++){for(let i=0;i<16;i++){const x=(i-7.5)*2.05;const z=row===0?-22:row===1?21:23.2;addAudienceSeat(x,z);crowdPeople.push(makePerson(x,.35,z+.05,Math.PI,i+row*3,true));}}
 for(let i=0;i<8;i++){const x=i<4?-21:21;const z=(i%4)*4-6;crowdPeople.push(makePerson(x,.35,z,x<0?Math.PI/2:-Math.PI/2,i+1,true));}
+// Franchise colleagues: a manager and two scouting colleagues at every team desk.
+const colleagueGroups=[];
+for(let i=0;i<10;i++){
+ const a=(i/10)*Math.PI*2,x=Math.sin(a)*10.4,z=Math.cos(a)*8.4-1,rot=-a;
+ colleagueGroups.push(makePerson(x-1.25,.05,z+1.55,rot,i+1,false));
+ colleagueGroups.push(makePerson(x+1.25,.05,z+1.55,rot,i+3,false));
+}
+// Rival franchise delegations face inward across the auction floor.
+for(let i=0;i<5;i++){
+ const x=(i-2)*4.2;
+ makePerson(x,.05,5.5,Math.PI,i+2,false);
+}
 // Ceiling truss and soft architectural lights.
 addBox(34,.18,.18,mat.gold,0,8,-1);
 addBox(.18,.18,28,mat.gold,-16,8,-1); addBox(.18,.18,28,mat.gold,16,8,-1);
@@ -168,6 +217,8 @@ function animate(t){
   camera.position.z=THREE.MathUtils.clamp(camera.position.z,-19,20);
   camera.rotation.y=yaw; camera.rotation.x=pitch;
   auctioneer.rotation.y=Math.sin(t*.0007)*.045;
+  auctioneer.position.y=.65+Math.sin(t*.0018)*.025;
+  crowdPeople.forEach((person,i)=>{person.rotation.z=Math.sin(t*.0012+i*.7)*.012;});
   renderer.render(scene,camera);
 }
 requestAnimationFrame(animate);
@@ -192,6 +243,13 @@ function announce(line,kind="info",speak=true){
     window.speechSynthesis.speak(utterance);
   }
 }
+let lastHeroKey="";
+function updateHeroScreen(data){
+ const p=data?.current||null;const key=[p?.id,data?.bid,data?.bidder].join("|");
+ if(key===lastHeroKey)return;lastHeroKey=key;
+ const next=makeHeroTexture(p,data?.bid?Number(data.bid).toFixed(2):"—",data?.bidder||"OPEN BIDDING");
+ heroScreen.material.map.dispose();heroScreen.material.map=next;heroScreen.material.needsUpdate=true;
+}
 function updateTableScreens(data){
   if(!data?.teamData)return;
   data.teamData.forEach((team,i)=>{
@@ -204,6 +262,7 @@ function updateTableScreens(data){
 }
 function showRoom(data){
   room=data;isHost=data.host===socket.id;
+  updateHeroScreen(data);
   $("#lobby").classList.add("hide");$("#auctionHud").classList.remove("hide");
   $("#teamBoard").classList.remove("hide");$("#roster").classList.remove("hide");
   status("ROOM "+data.code+"  •  "+data.players.length+"/10 MANAGERS");
