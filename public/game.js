@@ -164,10 +164,11 @@ addEventListener("resize",()=>{
 const socket=io({transports:["websocket","polling"]});
 let room=null,isHost=false;
 function status(text){$("#roomStatus").textContent=text;}
+let speechMuted=false;
 function announce(line,kind="info",speak=true){
   const box=$("#announcement");box.textContent="AUCTIONEER  •  "+line;box.classList.remove("hide");
   box.style.borderColor=kind==="sold"?"#e5bd62":kind==="unsold"?"#db6e6e":"#ffffff24";
-  if(speak && "speechSynthesis" in window){
+  if(speak && !speechMuted && "speechSynthesis" in window){
     window.speechSynthesis.cancel();
     const utterance=new SpeechSynthesisUtterance(line);
     utterance.rate=1.02;utterance.pitch=.9;utterance.volume=.75;
@@ -189,12 +190,14 @@ function showRoom(data){
   $("#lobby").classList.add("hide");$("#auctionHud").classList.remove("hide");
   $("#teamBoard").classList.remove("hide");$("#roster").classList.remove("hide");
   status("ROOM "+data.code+"  •  "+data.players.length+"/10 MANAGERS");
-  $("#teamRows").innerHTML=(data.teamData||[]).map(t=>'<div class="teamrow"><b>'+t.code+'</b><span>'+t.count+' players</span><em>'+Number(t.purse).toFixed(1)+'</em><small class="teamplayers">'+(t.squad.length?t.squad.map(p=>p.name).join(", "):"No players yet")+'</small></div>').join("");
+  $("#teamRows").innerHTML=(data.teamData||[]).map(t=>{const slots=[["BATTERS",p=>p.role==="Batter"],["BOWLERS",p=>p.role==="Bowler"],["ALL-ROUNDERS",p=>/all.?rounder/i.test(p.role||"")],["WICKETKEEPERS",p=>/wicket.?keeper/i.test(p.role||"")]];const grouped=slots.map(([label,test])=>{const names=(t.squad||[]).filter(test).map(p=>p.name);return '<div class="slot-title">'+label+' · '+names.length+'</div><div class="slot-list">'+(names.length?names.join(", "):"Empty")+"</div>";}).join("");return '<div class="teamrow"><b>'+t.code+'</b><span>'+t.count+' players</span><em>'+Number(t.purse).toFixed(1)+'</em><div class="teamplayers">'+grouped+'</div></div>';}).join("");
   $("#roster").innerHTML="<b>MANAGERS / FRANCHISES</b>"+data.players.map(p=>"<div><b>"+p.team+"</b> — "+p.name+(p.id===socket.id?" (YOU)":"")+"</div>").join("");
   $("#startBtn").classList.toggle("hide",!isHost||data.started);
   $("#skipBtn").disabled=!isHost||!data.started;
   $("#bidBtn").disabled=!data.started||!data.current;
   $("#playerName").textContent=data.current?data.current.name:"Auction lobby";
+  const photo=$("#playerPhoto");
+  if(data.current?.espnId){photo.src="https://a.espncdn.com/i/headshots/cricket/players/full/"+encodeURIComponent(data.current.espnId)+".png";photo.classList.remove("hide");photo.onerror=()=>{photo.onerror=null;photo.src="https://ui-avatars.com/api/?name="+encodeURIComponent(data.current.name)+"&background=14283d&color=ffffff&size=256";};}else{photo.removeAttribute("src");photo.classList.add("hide");}
   $("#playerRole").textContent=data.current?[data.current.role,data.current.country,data.current.fullName].filter(Boolean).join(" • "):"Real IPL player pool • "+data.poolCount+" players";
   $("#playerIds").textContent=data.current?"PLAYER ID: "+data.current.id+" • ESPN: "+(data.current.espnId||"—")+" • CRICSHEET: "+(data.current.cricsheetId||"—"):"";
   $("#bidPrice").textContent="₹"+Number(data.bid||0).toFixed(2)+" Cr";
@@ -233,6 +236,7 @@ $("#refreshBtn").onclick=()=>socket.emit("rooms:list",list=>{
   $("#rooms").innerHTML=list.length?list.map(r=>"<div>"+r.name+" • "+r.players+"/10 • <b>"+r.code+"</b> • "+r.poolCount+" players</div>").join(""):"No public rooms yet. Create one and invite friends.";
 });
 $("#startBtn").onclick=()=>socket.emit("auction:start");
+$("#muteBtn").onclick=()=>{speechMuted=!speechMuted;if(speechMuted&&"speechSynthesis" in window)window.speechSynthesis.cancel();$("#muteBtn").textContent=speechMuted?"🔇 UNMUTE":"🔊 MUTE";};
 $("#skipBtn").onclick=()=>socket.emit("auction:skip");
 $("#bidBtn").onclick=()=>socket.emit("auction:bid");
 $("#lookBtn").onclick=()=>announce(mobile?"Drag the screen to look around.":"Drag to look around. Use W A S D or arrow keys to move.", "info",false);
