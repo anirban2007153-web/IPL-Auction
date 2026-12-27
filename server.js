@@ -149,6 +149,7 @@ function nextLot(r) {
 }
 function sellLot(r) {
   if (!r.current) return;
+  stopTimer(r);
   const player = r.current;
   if (r.bidder) {
     const squad = r.squads[r.bidder];
@@ -242,10 +243,10 @@ io.on("connection", socket => {
     if (!manager || !manager.team) return;
     const team = manager.team;
     const squad = r.squads[team];
-    const overseas = squad.filter(p => p.country !== "India").length;
+    const overseas = squad.filter(p => p.country && p.country !== "India" && p.country !== "Unknown").length;
     const nextBid = r.bidder ? Number((r.bid + r.config.incrementCr).toFixed(2)) : r.bid;
     const minPlayersNeeded = Math.max(0, 11 - squad.length - 1);
-    if (squad.length >= r.config.squadLimit || overseas >= r.config.maxOverseas && r.current.country !== "India") return;
+    if (squad.length >= r.config.squadLimit || overseas >= r.config.maxOverseas && r.current.country && r.current.country !== "India" && r.current.country !== "Unknown") return;
     if (r.purse[team] < nextBid + minPlayersNeeded * r.config.baseCr) return;
     r.bid = nextBid; r.bidder = team;
     r.endsAt = Date.now() + r.config.lotSeconds * 1000;
