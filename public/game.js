@@ -189,13 +189,14 @@ function showRoom(data){
   $("#lobby").classList.add("hide");$("#auctionHud").classList.remove("hide");
   $("#teamBoard").classList.remove("hide");$("#roster").classList.remove("hide");
   status("ROOM "+data.code+"  •  "+data.players.length+"/10 MANAGERS");
-  $("#teamRows").innerHTML=(data.teamData||[]).map(t=>'<div class="teamrow"><b>'+t.code+'</b><span>'+t.count+' players</span><em>'+Number(t.purse).toFixed(1)+'</em></div>').join("");
+  $("#teamRows").innerHTML=(data.teamData||[]).map(t=>'<div class="teamrow"><b>'+t.code+'</b><span>'+t.count+' players</span><em>'+Number(t.purse).toFixed(1)+'</em><small class="teamplayers">'+(t.squad.length?t.squad.map(p=>p.name).join(", "):"No players yet")+'</small></div>').join("");
   $("#roster").innerHTML="<b>MANAGERS / FRANCHISES</b>"+data.players.map(p=>"<div><b>"+p.team+"</b> — "+p.name+(p.id===socket.id?" (YOU)":"")+"</div>").join("");
   $("#startBtn").classList.toggle("hide",!isHost||data.started);
   $("#skipBtn").disabled=!isHost||!data.started;
   $("#bidBtn").disabled=!data.started||!data.current;
   $("#playerName").textContent=data.current?data.current.name:"Auction lobby";
   $("#playerRole").textContent=data.current?[data.current.role,data.current.country,data.current.fullName].filter(Boolean).join(" • "):"Real IPL player pool • "+data.poolCount+" players";
+  $("#playerIds").textContent=data.current?"PLAYER ID: "+data.current.id+" • ESPN: "+(data.current.espnId||"—")+" • CRICSHEET: "+(data.current.cricsheetId||"—"):"";
   $("#bidPrice").textContent="₹"+Number(data.bid||0).toFixed(2)+" Cr";
   $("#bidTeam").textContent=data.bidder?"Leading bid: "+data.bidder:"Base price • No bids yet";
   $("#progress").textContent=(data.auction||0)+" / "+data.poolCount+" players • "+data.soldCount+" SOLD • "+data.unsoldCount+" UNSOLD";
