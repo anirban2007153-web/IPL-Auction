@@ -120,6 +120,7 @@ async function loadPlayerPool() {
     poolStatus = { ready: false, count: 0, source: "iplt20players.com dataset", error: error.message };
     console.error("Could not load IPL player pool:", error.message);
   }
+  io.emit("players:status", poolStatus);
 }
 
 const rooms = new Map();
