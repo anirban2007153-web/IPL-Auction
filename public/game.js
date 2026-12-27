@@ -111,6 +111,23 @@ for(let i=0;i<10;i++){
   monitorScreen.position.set(0,1.4,-.065); group.add(monitorScreen);
   teamDisplays.push({group,sign,monitorScreen,index:i});
 }
+// Human presence: franchise delegates at tables and a seated audience around the auction floor.
+const personMaterials=[material(0x253e59),material(0x7c3d35),material(0x315c4c),material(0x5a4a75),material(0x9b7445),material(0x365b7c)];
+const skinMaterials=[material(0xb87955),material(0x8f5b43),material(0xd19a70),material(0x70452f)];
+const headGeo=new THREE.SphereGeometry(.17,8,7), torsoGeo=new THREE.CapsuleGeometry(.22,.48,3,6);
+function makePerson(x,y,z,rotation=0,variant=0,seated=true){
+ const g=new THREE.Group();g.position.set(x,y,z);g.rotation.y=rotation;
+ const body=new THREE.Mesh(torsoGeo,personMaterials[variant%personMaterials.length]);body.position.y=seated?.73:1.05;g.add(body);
+ const head=new THREE.Mesh(headGeo,skinMaterials[variant%skinMaterials.length]);head.position.set(0,seated?1.18:1.62,.02);g.add(head);
+ const hair=new THREE.Mesh(new THREE.SphereGeometry(.175,8,5,0,Math.PI*2,0,Math.PI*.48),material(0x17191d));hair.position.set(0,seated?1.23:1.68,.02);g.add(hair);
+ if(seated){const legs=material(0x182331);for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.CylinderGeometry(.09,.1,.48,6),legs);leg.position.set(side*.14,.27,.22);leg.rotation.x=1.05;g.add(leg);}}
+ else {const legMat=material(0x182331);for(const side of [-1,1]){const leg=new THREE.Mesh(new THREE.CylinderGeometry(.09,.1,.62,6),legMat);leg.position.set(side*.13,.35,0);g.add(leg);}}
+ scene.add(g);return g;
+}
+const crowdPeople=[];
+for(let i=0;i<10;i++){const a=(i/10)*Math.PI*2,x=Math.sin(a)*10.4,z=Math.cos(a)*8.4-1;const rot=-a;crowdPeople.push(makePerson(x-0.65,.95,z+0.35,rot,i,true),makePerson(x+0.65,.95,z+0.35,rot,i+2,true));}
+for(let row=0;row<2;row++){for(let i=0;i<14;i++){const x=(i-6.5)*2.2;const z=row===0?-21:19;crowdPeople.push(makePerson(x,.35,z,0,i+row*3,true));}}
+for(let i=0;i<8;i++){const x=i<4?-21:21;const z=(i%4)*4-6;crowdPeople.push(makePerson(x,.35,z,x<0?Math.PI/2:-Math.PI/2,i+1,true));}
 // Ceiling truss and soft architectural lights.
 addBox(34,.18,.18,mat.gold,0,8,-1);
 addBox(.18,.18,28,mat.gold,-16,8,-1); addBox(.18,.18,28,mat.gold,16,8,-1);
@@ -199,7 +216,9 @@ function showRoom(data){
   const photo=$("#playerPhoto");
   if(data.current?.espnId){photo.src="https://a.espncdn.com/i/headshots/cricket/players/full/"+encodeURIComponent(data.current.espnId)+".png";photo.classList.remove("hide");photo.onerror=()=>{photo.onerror=null;photo.src="https://ui-avatars.com/api/?name="+encodeURIComponent(data.current.name)+"&background=14283d&color=ffffff&size=256";};}else{photo.removeAttribute("src");photo.classList.add("hide");}
   $("#playerRole").textContent=data.current?[data.current.role,data.current.country,data.current.fullName].filter(Boolean).join(" • "):"Real IPL player pool • "+data.poolCount+" players";
-  $("#playerIds").textContent=data.current?"PLAYER ID: "+data.current.id+" • ESPN: "+(data.current.espnId||"—")+" • CRICSHEET: "+(data.current.cricsheetId||"—"):"";
+  $("#playerIds").textContent=data.current?"IPL DB ID: "+data.current.id+" • ESPNcricinfo ID: "+(data.current.espnId||"—")+" • Cricsheet ID: "+(data.current.cricsheetId||"—"):"";
+  const seasons=data.current?.seasons||[];const totals=seasons.reduce((a,x)=>({matches:a.matches+(Number(x.matches)||0),runs:a.runs+(Number(x.runs)||0),wickets:a.wickets+(Number(x.wickets)||0)}),{matches:0,runs:0,wickets:0});
+  $("#playerStats").textContent=data.current?[data.current.battingHand?("Bat: "+data.current.battingHand):"",data.current.bowlingStyle?("Bowl: "+data.current.bowlingStyle):"",seasons.length?("IPL: "+totals.matches+" matches • "+totals.runs+" runs • "+totals.wickets+" wickets"):"IPL stats unavailable"].filter(Boolean).join(" | "):"";
   $("#bidPrice").textContent="₹"+Number(data.bid||0).toFixed(2)+" Cr";
   $("#bidTeam").textContent=data.bidder?"Leading bid: "+data.bidder:"Base price • No bids yet";
   $("#progress").textContent=(data.auction||0)+" / "+data.poolCount+" players • "+data.soldCount+" SOLD • "+data.unsoldCount+" UNSOLD";
@@ -220,7 +239,7 @@ $("#createBtn").disabled=true;
 $("#createBtn").onclick=()=>{
   const config={
     purseCr:Number($("#purse").value),incrementCr:Number($("#increment").value),
-    baseCr:Number($("#base").value),lotSeconds:Number($("#timer").value),
+    baseCr:Number($("#base").value),uncappedIndianBaseCr:Number($("#uncappedBase").value),lotSeconds:Number($("#timer").value),
     squadLimit:Number($("#squadLimit").value),maxOverseas:Number($("#overseas").value),
     season:Number($("#poolSeason").value)||null,
     roles:$("#poolRole").value ? [$("#poolRole").value] : [],
