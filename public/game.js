@@ -10,7 +10,7 @@ camera.position.set(0, 2.25, 12);
 camera.rotation.order = "YXZ";
 const mobile = matchMedia("(max-width: 700px)").matches;
 const renderer = new THREE.WebGLRenderer({ antialias: !mobile, powerPreference: "high-performance", alpha: false });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 1 : 1.35));
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, mobile ? 0.78 : 1.1));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -218,13 +218,13 @@ function animate(t){
   camera.rotation.y=yaw; camera.rotation.x=pitch;
   auctioneer.rotation.y=Math.sin(t*.0007)*.045;
   auctioneer.position.y=.65+Math.sin(t*.0018)*.025;
-  crowdPeople.forEach((person,i)=>{person.rotation.z=Math.sin(t*.0012+i*.7)*.012;});
+  // Keep the crowd static: animating hundreds of separate meshes wastes mobile GPU time.
   renderer.render(scene,camera);
 }
 requestAnimationFrame(animate);
 addEventListener("resize",()=>{
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(devicePixelRatio||1,innerWidth<700?1:1.35));
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,innerWidth<700?0.78:1.1));
   renderer.setSize(innerWidth,innerHeight);
 });
 
@@ -232,6 +232,14 @@ addEventListener("resize",()=>{
 const socket=io({transports:["websocket","polling"]});
 let room=null,isHost=false;
 function status(text){$("#roomStatus").textContent=text;}
+function refreshCountdown(){
+ const box=$("#countdownBox"),label=$("#countdown");
+ if(!room?.started||!room.current||!room.endsAt){label.textContent="--";box.classList.remove("urgent");return;}
+ const left=Math.max(0,Math.ceil((room.endsAt-Date.now())/1000));
+ label.textContent=String(left).padStart(2,"0");
+ box.classList.toggle("urgent",left<=5);
+}
+setInterval(refreshCountdown,100);
 let speechMuted=false;
 function announce(line,kind="info",speak=true){
   const box=$("#announcement");box.textContent="AUCTIONEER  •  "+line;box.classList.remove("hide");
@@ -262,6 +270,7 @@ function updateTableScreens(data){
 }
 function showRoom(data){
   room=data;isHost=data.host===socket.id;
+  refreshCountdown();
   updateHeroScreen(data);
   $("#lobby").classList.add("hide");$("#auctionHud").classList.remove("hide");
   $("#teamBoard").classList.remove("hide");$("#roster").classList.remove("hide");
