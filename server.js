@@ -155,7 +155,7 @@ function sellLot(r) {
     squad.push({ id:player.id, name:player.name, role:player.role, country:player.country, price:r.bid, espnId:player.espnId });
     r.purse[r.bidder] = Number((r.purse[r.bidder] - r.bid).toFixed(2));
     r.history.unshift({ id:player.id, player:player.name, team:r.bidder, price:r.bid, status:"SOLD" });
-    emitAnnouncement(r, "SOLD! " + player.name + goes to " + r.bidder + " for " + r.bid.toFixed(2) + " crore.", "sold");
+    emitAnnouncement(r, "SOLD! " + player.name + " goes to " + r.bidder + " for " + r.bid.toFixed(2) + " crore.", "sold");
   } else {
     r.history.unshift({ id:player.id, player:player.name, team:null, price:0, status:"UNSOLD" });
     emitAnnouncement(r, "UNSOLD. " + player.name + " will return to the unsold pool.", "unsold");
@@ -207,7 +207,7 @@ io.on("connection", socket => {
     );
     if (settings.shuffle) pool = [...pool].sort(() => Math.random() - 0.5);
     else pool = [...pool].sort((a,b) => a.name.localeCompare(b.name));
-    pool = pool.map(p => ({ ...p, baseCr: p.seasons.length && p.seasons[p.seasons.length-1].season === 2027 ? (p.seasons[p.seasons.length-1].priceCr || settings.baseCr) : settings.baseCr }));
+    pool = pool.map(p => ({ ...p, baseCr: settings.baseCr }));
     const code = roomCode();
     const r = {
       code, name:cleanText(name,"Auction Room"), host:socket.id, players:[], started:false,
@@ -243,7 +243,7 @@ io.on("connection", socket => {
     const team = manager.team;
     const squad = r.squads[team];
     const overseas = squad.filter(p => p.country !== "India").length;
-    const nextBid = Number((r.bid + r.config.incrementCr).toFixed(2));
+    const nextBid = r.bidder ? Number((r.bid + r.config.incrementCr).toFixed(2)) : r.bid;
     const minPlayersNeeded = Math.max(0, 11 - squad.length - 1);
     if (squad.length >= r.config.squadLimit || overseas >= r.config.maxOverseas && r.current.country !== "India") return;
     if (r.purse[team] < nextBid + minPlayersNeeded * r.config.baseCr) return;
