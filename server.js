@@ -130,11 +130,21 @@ function roomCode() { return crypto.randomBytes(3).toString("hex").toUpperCase()
 function cleanText(value, fallback, max = 32) {
   return String(value || fallback).replace(/[<>]/g, "").trim().slice(0, max) || fallback;
 }
+const RENOWNED_PLAYERS = new Set(["virat kohli","ms dhoni","rohit sharma","suresh raina","ab de villiers","chris gayle","lasith malinga","sunil narine","andre russell","jasprit bumrah","hardik pandya","ravindra jadeja","david warner","kane williamson","shikhar dhawan","yuvraj singh","shane watson","bhuvneshwar kumar","rashid khan","suresh raina","gautam gambhir","brendon mccullum","zaheer khan","sachin tendulkar"]);
+function playerBasePrice(player, config) {
+  const key = String(player.name || "").toLowerCase().trim();
+  if (RENOWNED_PLAYERS.has(key)) return 2.00;
+  const hasIplAppearances = (player.seasons || []).some(season => Number(season.matches) > 0);
+  if (player.country === "India" && !hasIplAppearances) return config.uncappedIndianBaseCr;
+  if (player.country === "India" && hasIplAppearances) return 1.00;
+  return config.baseCr;
+}
 function normaliseConfig(input = {}) {
   const c = {};
   c.purseCr = Math.max(10, Math.min(300, Number(input.purseCr) || DEFAULTS.purseCr));
   c.incrementCr = Math.max(0.05, Math.min(5, Number(input.incrementCr) || DEFAULTS.incrementCr));
-  c.lotSeconds = Math.max(8, Math.min(60, Math.round(Number(input.lotSeconds) || DEFAULTS.lotSeconds)));
+  c.lotSeconds = [2,3,5,10,20].includes(Number(input.lotSeconds)) ? Number(input.lotSeconds) : DEFAULTS.lotSeconds;
+  c.uncappedIndianBaseCr = Number(input.uncappedIndianBaseCr) === 0.5 ? 0.5 : 0.75;
   c.squadLimit = Math.max(11, Math.min(30, Math.round(Number(input.squadLimit) || DEFAULTS.squadLimit)));
   c.maxOverseas = Math.max(1, Math.min(10, Math.round(Number(input.maxOverseas) || DEFAULTS.maxOverseas)));
   c.baseCr = Math.max(0.05, Math.min(10, Number(input.baseCr) || DEFAULTS.baseCr));
@@ -191,7 +201,7 @@ function sellLot(r) {
   const player = r.current;
   if (r.bidder) {
     const squad = r.squads[r.bidder];
-    squad.push({ id:player.id, name:player.name, role:player.role, country:player.country, price:r.bid, espnId:player.espnId });
+    squad.push({ id:player.id, name:player.name, role:player.role, country:player.country, price:r.bid, espnId:player.espnId, cricsheetId:player.cricsheetId, battingHand:player.battingHand, bowlingStyle:player.bowlingStyle, seasons:player.seasons });
     r.purse[r.bidder] = Number((r.purse[r.bidder] - r.bid).toFixed(2));
     r.history.unshift({ id:player.id, player:player.name, team:r.bidder, price:r.bid, status:"SOLD" });
     emitAnnouncement(r, "SOLD! " + player.name + " goes to " + r.bidder + " for " + r.bid.toFixed(2) + " crore.", "sold");
@@ -246,7 +256,7 @@ io.on("connection", socket => {
     );
     if (settings.shuffle) pool = [...pool].sort(() => Math.random() - 0.5);
     else pool = [...pool].sort((a,b) => a.name.localeCompare(b.name));
-    pool = pool.map(p => ({ ...p, baseCr: settings.baseCr }));
+    pool = pool.map(p => ({ ...p, baseCr: playerBasePrice(p, settings) }));
     const code = roomCode();
     const r = {
       code, name:cleanText(name,"Auction Room"), host:socket.id, players:[], started:false,
