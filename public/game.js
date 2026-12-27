@@ -142,7 +142,7 @@ function animate(t){
   lastFrame=t;
   const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
   const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
-  const speed=mobile?.13:.16;
+  const speed=mobile ? 0.13 : 0.16;
   if(keys.w||keys.arrowup)camera.position.addScaledVector(forward,speed);
   if(keys.s||keys.arrowdown)camera.position.addScaledVector(forward,-speed);
   if(keys.a||keys.arrowleft)camera.position.addScaledVector(right,-speed);
@@ -218,6 +218,8 @@ $("#createBtn").onclick=()=>{
     purseCr:Number($("#purse").value),incrementCr:Number($("#increment").value),
     baseCr:Number($("#base").value),lotSeconds:Number($("#timer").value),
     squadLimit:Number($("#squadLimit").value),maxOverseas:Number($("#overseas").value),
+    season:Number($("#poolSeason").value)||null,
+    roles:$("#poolRole").value ? [$("#poolRole").value] : [],
     shuffle:true
   };
   socket.emit("room:create",{name:$("#roomName").value,team:$("#team").value,managerName:$("#managerName").value,config},res=>{
